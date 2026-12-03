@@ -1,9 +1,13 @@
 package vn.rikkei.jobmatch.job;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.rikkei.jobmatch.application.ApplicationRepository;
 import vn.rikkei.jobmatch.common.BadRequestException;
 import vn.rikkei.jobmatch.common.PageResponse;
 import vn.rikkei.jobmatch.common.ResourceNotFoundException;
@@ -12,10 +16,14 @@ import vn.rikkei.jobmatch.common.ResourceNotFoundException;
 @Transactional(readOnly = true)
 public class JobService {
 
-    private final JobRepository jobRepository;
+    private static final List<String> LEVEL_ORDER = List.of("INTERN", "FRESHER", "JUNIOR", "MIDDLE");
 
-    public JobService(JobRepository jobRepository) {
+    private final JobRepository jobRepository;
+    private final ApplicationRepository applicationRepository;
+
+    public JobService(JobRepository jobRepository, ApplicationRepository applicationRepository) {
         this.jobRepository = jobRepository;
+        this.applicationRepository = applicationRepository;
     }
 
     public PageResponse<JobResponse> search(String level, String skill, int page, int size) {
@@ -31,5 +39,28 @@ public class JobService {
     public JobResponse getById(Long id) {
         return jobRepository.findById(id).map(JobResponse::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tin tuyển dụng id=" + id));
+    }
+
+    public JobStatsResponse getStats() {
+        Map<String, Long> openByLevel = toLevelCountMap(jobRepository.countOpenJobsByLevel());
+        Map<String, Long> appsByLevel = toLevelCountMap(applicationRepository.countApplicationsByJobLevel());
+
+        List<JobStatsResponse.LevelStat> stats = LEVEL_ORDER.stream()
+                .map(level -> new JobStatsResponse.LevelStat(
+                        level,
+                        openByLevel.getOrDefault(level, 0L),
+                        appsByLevel.getOrDefault(level, 0L)))
+                .toList();
+        return new JobStatsResponse(stats);
+    }
+
+    private Map<String, Long> toLevelCountMap(List<Object[]> rows) {
+        Map<String, Long> map = new HashMap<>();
+        for (Object[] row : rows) {
+            if (row[0] != null && row[1] != null) {
+                map.put(row[0].toString().trim().toUpperCase(), ((Number) row[1]).longValue());
+            }
+        }
+        return map;
     }
 }
